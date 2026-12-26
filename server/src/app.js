@@ -17,7 +17,7 @@ import errorHandler from "./middlewares/errorMiddleware.js";
 import requestIdMiddleware from "./middlewares/requestIdMiddleware.js";
 
 const app = express();
-
+app.set("trust proxy", 1);
 app.use(requestIdMiddleware);
 
 // CORS - must be before helmet

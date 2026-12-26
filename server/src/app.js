@@ -1,8 +1,10 @@
+
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import morgan from "morgan";
+
 import authRoutes from "./routes/authRoutes.js";
 import testRoutes from "./routes/testRoutes.js";
 import userRoutes from "./routes/userRoutes.js";
@@ -13,60 +15,107 @@ import chatRoutes from "./routes/chatRoutes.js";
 import careerRoutes from "./routes/careerRoutes.js";
 import resumeRoutes from "./routes/resumeRoutes.js";
 import portfolioRoutes from "./routes/portfolioRoutes.js";
+
 import errorHandler from "./middlewares/errorMiddleware.js";
 import requestIdMiddleware from "./middlewares/requestIdMiddleware.js";
 
 const app = express();
+
+// Render reverse proxy
 app.set("trust proxy", 1);
+
 app.use(requestIdMiddleware);
 
-// CORS - must be before helmet
-const allowedOrigins = process.env.ALLOWED_ORIGINS
-  ? process.env.ALLOWED_ORIGINS.split(',')
-  : ['http://localhost:5173', 'http://127.0.0.1:5173'];
+// CORS configuration
+const allowedOrigins = (
+  process.env.ALLOWED_ORIGINS ||
+  "http://localhost:5173,http://127.0.0.1:5173"
+)
+  .split(",")
+  .map((origin) => origin.trim().replace(/\/+$/, ""))
+  .filter(Boolean);
 
-app.use(cors({
-  origin: (origin, callback) => {
-    if (!origin || allowedOrigins.includes(origin)) {
-      callback(null, true);
-    } else {
-      callback(new Error('Not allowed by CORS'));
-    }
-  },
-  credentials: true,
-  methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-  allowedHeaders: ["Content-Type", "Authorization"],
-  exposedHeaders: ["X-Request-ID"]
-}));
+console.log("Allowed CORS origins:", allowedOrigins);
+
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      console.log("Incoming origin:", origin);
+
+      // Allow requests without an Origin header
+      if (!origin) {
+        return callback(null, true);
+      }
+
+      const normalizedOrigin = origin.replace(/\/+$/, "");
+
+      if (allowedOrigins.includes(normalizedOrigin)) {
+        return callback(null, true);
+      }
+
+      console.error("Blocked CORS origin:", origin);
+
+      // Do not throw an unhandled server error
+      return callback(null, false);
+    },
+
+    credentials: true,
+
+    methods: [
+      "GET",
+      "POST",
+      "PUT",
+      "PATCH",
+      "DELETE",
+      "OPTIONS"
+    ],
+
+    allowedHeaders: [
+      "Content-Type",
+      "Authorization"
+    ],
+
+    exposedHeaders: ["X-Request-ID"]
+  })
+);
 
 // Security
-app.use(helmet({
-  crossOriginResourcePolicy: { policy: "cross-origin" }
-}));
+app.use(
+  helmet({
+    crossOriginResourcePolicy: {
+      policy: "cross-origin"
+    }
+  })
+);
 
-// Logging (development mode)
+// Logging
 if (process.env.NODE_ENV !== "production") {
   morgan.token("request-id", (req) => req.requestId || "-");
-  app.use(morgan(":method :status :response-time ms request_id=:request-id"));
+
+  app.use(
+    morgan(":method :status :response-time ms request_id=:request-id")
+  );
 }
 
-
-// Rate Limiting
+// General rate limiting
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 2000,
+  max: 2000
 });
+
 app.use(limiter);
 
-// Specific rate limit for auth routes
+// Authentication rate limiting
 const authLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 10, // Limit each IP to 10 requests per `window`
+  windowMs: 15 * 60 * 1000,
+  max: 10,
   message: "Too many login attempts from this IP, please try again after 15 minutes."
 });
 
-// Body Parser
+// Body parser
 app.use(express.json());
+
+// API routes
 app.use("/api/auth", authLimiter, authRoutes);
 app.use("/api/test", testRoutes);
 app.use("/api/users", userRoutes);
@@ -77,11 +126,13 @@ app.use("/api/chat", chatRoutes);
 app.use("/api/careers", careerRoutes);
 app.use("/api/resume", resumeRoutes);
 app.use("/api/portfolio", portfolioRoutes);
-app.use(errorHandler);
 
-
+// Health check
 app.get("/", (req, res) => {
-  res.send("Career Mind API Running 🚀");
+  res.status(200).send("Career Mind API Running 🚀");
 });
+
+// Error handler
+app.use(errorHandler);
 
 export default app;
